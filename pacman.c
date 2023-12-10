@@ -34,7 +34,7 @@ typedef struct {
     int moveDelay;
 } Ghost;
 
-int maze[MAZE_HEIGHT][MAZE_WIDTH] = {
+int tmplt[MAZE_HEIGHT][MAZE_WIDTH] = {
     {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
     {1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1},
     {1, 2, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 2, 1},
@@ -58,35 +58,40 @@ int maze[MAZE_HEIGHT][MAZE_WIDTH] = {
     {1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1},
     {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
 };
-
-int foodCounter = 0;
+int maze[MAZE_HEIGHT][MAZE_WIDTH];
+int foodCounter = 0, score = 0, timeReset = 0;
 clock_t lastModeChange;
 
 
 void updatePacman(Pacman *pacman, Ghost *ghosts);
-void updateBlinky(Ghost *blinky,  Pacman *pacman);
-void updatePinky(Ghost *pinky,  Pacman *pacman);
-void updateInky(Ghost *inky, Ghost *blinky,  Pacman *pacman);
-void updateClyde(Ghost *clyde, Pacman *pacman);
+void updateBlinky(Ghost *blinky,  Pacman *pacman, GameState *gameState);
+void updatePinky(Ghost *pinky,  Pacman *pacman, GameState *gameState);
+void updateInky(Ghost *inky, Ghost *blinky,  Pacman *pacman, GameState *gameState);
+void updateClyde(Ghost *clyde, Pacman *pacman, GameState *gameState);
 void drawGrid();
 void drawMaze();
 void drawPacman(Pacman pacman);
 void drawGhost(Ghost ghost);
 void drawFood();
+void drawScore();
 void drawStartScreen();
+void drawGameOverScreen();
+int pointInRect(int x, int y, Rectangle rect);
+void gameOver(GameState *gameState);
 void changeMode(Ghost *ghosts);
 void changeModeF(Ghost *ghosts);
 int checkFoodCollision(Vector2 pacmanPos);
 int eatFood(Vector2 pacmanPos);
 int cToPx(int x); //coordinates to pixels
 int pxToC(int x); //pixels to coordinates
-int inCage(int X, int Y); //checks whether a ghost is in a cage or not
+int inHouse(int X, int Y); //checks whether a ghost is in a cage or not
+int nowTime();
 
 int main(void) {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Pacman");
-
+    start:
     Pacman pacman = {{cToPx(10), cToPx(16)}, YELLOW, -1, 0};
-
+    memcpy(maze, tmplt, sizeof(int) * MAZE_HEIGHT * MAZE_WIDTH);
     Ghost ghosts[4] = {
         {{cToPx(10), cToPx(8)}, RED, -1, 1, 12},
         {{cToPx(9), cToPx(10)}, BLUE, -1, 1, 12},
@@ -98,6 +103,8 @@ int main(void) {
     SetTargetFPS(60);
 
     GameState gameState = START;
+    Rectangle playButtonRect = {SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40};
+    Rectangle retryButtonRect = {SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40};
 
     while (!WindowShouldClose()) {
         BeginDrawing();
@@ -107,32 +114,50 @@ int main(void) {
             case START:
                 drawStartScreen();
                 if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-                    gameState = PLAYING;  // Switch to playing state on mouse click
+                    int mouseX = GetMouseX();
+                    int mouseY = GetMouseY();
+                    if (pointInRect(mouseX, mouseY, playButtonRect)) {
+                        gameState = PLAYING; // Switch to playing state if clicked on the button
+                        elapsedTime = 0;
+                    }
                 }
                 break;
             case PLAYING:
-                elapsedTime = clock();
+                elapsedTime = nowTime();
                 updatePacman(&pacman, ghosts);
-                updateBlinky(&ghosts[0], &pacman);
+                updateBlinky(&ghosts[0], &pacman, &gameState);
                 if (elapsedTime / CLOCKS_PER_SEC > 8){
-                    updatePinky(&ghosts[2], &pacman);
+                    updatePinky(&ghosts[2], &pacman, &gameState);
                 }
                 if (elapsedTime / CLOCKS_PER_SEC > 16){
-                    updateInky(&ghosts[1], &ghosts[0], &pacman);
+                    updateInky(&ghosts[1], &ghosts[0], &pacman, &gameState);
                 }
                 if (elapsedTime / CLOCKS_PER_SEC > 24){
-                    updateClyde(&ghosts[3], &pacman);
+                    updateClyde(&ghosts[3], &pacman, &gameState);
                 }
                 changeMode(ghosts);
                 drawMaze();
                 drawFood();
+                drawScore();
                 drawPacman(pacman);
                 for (int i = 0; i < 4; i++) {
                     drawGhost(ghosts[i]);
                 }
                 break;
             case GAME_OVER:
-                // ... (draw game over screen if needed)
+                drawGameOverScreen();
+                if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+                    int mouseX = GetMouseX();
+                    int mouseY = GetMouseY();
+                    if (pointInRect(mouseX, mouseY, retryButtonRect)) {
+                        // Reset game state and variables for a new game
+                        gameState = START;
+                        elapsedTime = 0;
+                        score = foodCounter = 0;
+                        timeReset = clock();
+                        goto start;
+                    }
+                }
                 break;
         }
 
@@ -152,10 +177,13 @@ int pxToC(int x){
 int dist2(int X1, int Y1, int X2, int Y2){
     return pow(X2 - X1, 2) + pow(Y2 - Y1, 2);
 }
+int nowTime(){
+    return clock() - timeReset;
+}
 
 void changeMode(Ghost *ghosts) {
     // Check for mode change based on time
-    clock_t currentTime = clock();
+    clock_t currentTime = nowTime();
     double elapsedTime = (double)(currentTime - lastModeChange) / CLOCKS_PER_SEC;
     for (int i = 0; i < 4; i++){
         if (ghosts[i].currentMode != FRIGHTEN){
@@ -182,10 +210,10 @@ void changeModeF(Ghost *ghosts) {
     {
         ghosts[i].currentMode = FRIGHTEN;
     }
-    lastModeChange = clock();
+    lastModeChange = nowTime();
 }
 
-int inCage(int X, int Y){
+int inHouse(int X, int Y){
     return ((X < 11 && X > 7 && Y == 9) || (X == 9 && Y == 8)) ? 1 : 0;
 }
 
@@ -249,20 +277,21 @@ void updatePacman(Pacman *pacman, Ghost *ghosts) {
     }
 }
 
-void updateBlinky(Ghost *blinky, Pacman *pacman) {
+void updateBlinky(Ghost *blinky, Pacman *pacman, GameState *gameState) {
     blinky->moveDelay++;
     int gridX = pxToC(blinky->position.x);
     int gridY = pxToC(blinky->position.y);
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
-        if(blinky->currentMode == FRIGHTEN){
+        if(blinky->currentMode == FRIGHTEN || blinky->currentMode == EATEN){
             blinky->currentMode = EATEN;
+            score += 200;
         } else {
-            gameover();
+            gameOver(gameState);
         }
     }
     if (blinky->moveDelay >= blinky->Delay){
         int tarX, tarY;
-        if (inCage(gridX, gridY)){
+        if (inHouse(gridX, gridY)){
             if(blinky->currentMode == EATEN){
                 blinky->currentMode = SCATTER;
                 blinky->orientation = -1;
@@ -349,20 +378,21 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
     }
 }
 
-void updatePinky(Ghost *pinky, Pacman *pacman) {
+void updatePinky(Ghost *pinky, Pacman *pacman, GameState *gameState) {
     pinky->moveDelay++;
     int gridX = pxToC(pinky->position.x);
     int gridY = pxToC(pinky->position.y);
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
-        if(pinky->currentMode == FRIGHTEN){
+        if(pinky->currentMode == FRIGHTEN || pinky->currentMode == EATEN){
             pinky->currentMode = EATEN;
+            score += 200;
         } else {
-            gameover();
+            gameOver(gameState);
         }
     }
     if (pinky->moveDelay >= pinky->Delay){
         int tarX, tarY;
-        if (inCage(gridX, gridY)){
+        if (inHouse(gridX, gridY)){
             if(pinky->currentMode == EATEN){
                 pinky->currentMode = SCATTER;
                 pinky->orientation = -1;
@@ -448,20 +478,21 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
     }
 }
 
-void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
+void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman, GameState *gameState) {
     inky->moveDelay++;
     int gridX = pxToC(inky->position.x);
     int gridY = pxToC(inky->position.y);
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
-        if(inky->currentMode == FRIGHTEN){
+        if(inky->currentMode == FRIGHTEN || inky->currentMode == EATEN){
             inky->currentMode = EATEN;
+            score += 200;
         } else {
-            gameover();
+            gameOver(gameState);
         }
     }
     if (inky->moveDelay >= inky->Delay){
         int tarX, tarY;
-        if (inCage(gridX, gridY)){
+        if (inHouse(gridX, gridY)){
             if(inky->currentMode == EATEN){
                 inky->currentMode = SCATTER;
                 inky->orientation = -1;
@@ -552,20 +583,21 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
     }
 }
 
-void updateClyde(Ghost *clyde, Pacman *pacman) {
+void updateClyde(Ghost *clyde, Pacman *pacman, GameState *gameState) {
     clyde->moveDelay++;
     int gridX = pxToC(clyde->position.x);
     int gridY = pxToC(clyde->position.y);
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
-        if(clyde->currentMode == FRIGHTEN){
+        if(clyde->currentMode == FRIGHTEN || clyde->currentMode == EATEN){
             clyde->currentMode = EATEN;
+            score += 200;
         } else {
-            gameover();
+            gameOver(gameState);
         }
     }
     if (clyde->moveDelay >= clyde->Delay){
         int tarX, tarY;
-        if (inCage(gridX, gridY)){
+        if (inHouse(gridX, gridY)){
             if(clyde->currentMode == EATEN){
                 clyde->currentMode = SCATTER;
                 clyde->orientation = -1;
@@ -657,10 +689,28 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
 }
 
 void drawStartScreen() {
-    DrawText("Pacman", SCREEN_WIDTH / 2 - MeasureText("Pacman", 40) / 2, SCREEN_HEIGHT / 4, 40, YELLOW);
+    DrawText("Pacman", SCREEN_WIDTH / 2 - MeasureText("Pacman", 80) / 2, SCREEN_HEIGHT / 4, 80, YELLOW);
     DrawText("Click to Play", SCREEN_WIDTH / 2 - MeasureText("Click to Play", 20) / 2, SCREEN_HEIGHT / 2, 20, WHITE);
     DrawRectangle(SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40, BLUE);
-    DrawText("Play", SCREEN_WIDTH / 2 - MeasureText("Play", 20) / 2, SCREEN_HEIGHT / 2 + 35, 20, WHITE);
+    DrawText("Play", SCREEN_WIDTH / 2 - MeasureText("Play", 20) / 2, SCREEN_HEIGHT / 2 + 40, 20, WHITE);
+}
+
+void drawGameOverScreen() {
+    DrawText("Game Over", SCREEN_WIDTH / 2 - MeasureText("Game Over", 40) / 2, SCREEN_HEIGHT / 4, 40, RED);
+    DrawRectangle(SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40, BLUE);
+    DrawText("Retry", SCREEN_WIDTH / 2 - MeasureText("Retry", 20) / 2, SCREEN_HEIGHT / 2 + 40, 20, WHITE);
+}
+
+void drawScore(){
+    DrawText(TextFormat("%05d", score), cToPx(0) + 25, cToPx(23), GRID_SIZE, WHITE);
+}
+
+int pointInRect(int x, int y, Rectangle rect) {
+    return (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height);
+}
+
+void gameOver(GameState *gameState) {
+    *gameState = GAME_OVER; // Switch to game over state
 }
 
 void drawGrid() {
@@ -730,10 +780,12 @@ int eatFood(Vector2 pacmanPos) {
     if (maze[gridY][gridX] == 2) {
         maze[gridY][gridX] = 0;
         foodCounter++;
+        score += 10;
         return 1; // Food eaten
     } else if (maze[gridY][gridX] == 3){
         maze[gridY][gridX] = 0;
         foodCounter++;
+        score += 50;
         return 2; // Super Food eaten
     }
 
