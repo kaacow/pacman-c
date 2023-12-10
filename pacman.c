@@ -15,6 +15,7 @@ typedef struct {
 } Cell;
 
 typedef enum {SCATTER, CHASE, FRIGHTEN, EATEN} Mode;
+typedef enum {START, PLAYING, GAME_OVER} GameState;
 
 typedef struct {
     Vector2 position;
@@ -72,13 +73,14 @@ void drawMaze();
 void drawPacman(Pacman pacman);
 void drawGhost(Ghost ghost);
 void drawFood();
+void drawStartScreen();
 void changeMode(Ghost *ghosts);
 void changeModeF(Ghost *ghosts);
 int checkFoodCollision(Vector2 pacmanPos);
 int eatFood(Vector2 pacmanPos);
-int cToPx(int x);
-int pxToC(int x);
-int inCage(int X, int Y);
+int cToPx(int x); //coordinates to pixels
+int pxToC(int x); //pixels to coordinates
+int inCage(int X, int Y); //checks whether a ghost is in a cage or not
 
 int main(void) {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Pacman");
@@ -95,29 +97,45 @@ int main(void) {
     clock_t elapsedTime;
     SetTargetFPS(60);
 
+    GameState gameState = START;
+
     while (!WindowShouldClose()) {
         BeginDrawing();
         ClearBackground(BLACK);
-        elapsedTime = clock();
-        updatePacman(&pacman, ghosts);
-        updateBlinky(&ghosts[0], &pacman);
-        if (elapsedTime / CLOCKS_PER_SEC > 8){
-            updatePinky(&ghosts[2], &pacman);
+
+        switch (gameState) {
+            case START:
+                drawStartScreen();
+                if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+                    gameState = PLAYING;  // Switch to playing state on mouse click
+                }
+                break;
+            case PLAYING:
+                elapsedTime = clock();
+                updatePacman(&pacman, ghosts);
+                updateBlinky(&ghosts[0], &pacman);
+                if (elapsedTime / CLOCKS_PER_SEC > 8){
+                    updatePinky(&ghosts[2], &pacman);
+                }
+                if (elapsedTime / CLOCKS_PER_SEC > 16){
+                    updateInky(&ghosts[1], &ghosts[0], &pacman);
+                }
+                if (elapsedTime / CLOCKS_PER_SEC > 24){
+                    updateClyde(&ghosts[3], &pacman);
+                }
+                changeMode(ghosts);
+                drawMaze();
+                drawFood();
+                drawPacman(pacman);
+                for (int i = 0; i < 4; i++) {
+                    drawGhost(ghosts[i]);
+                }
+                break;
+            case GAME_OVER:
+                // ... (draw game over screen if needed)
+                break;
         }
-        if (elapsedTime / CLOCKS_PER_SEC > 16){
-            updateInky(&ghosts[1], &ghosts[0], &pacman);
-        }
-        if (elapsedTime / CLOCKS_PER_SEC > 24){
-            updateClyde(&ghosts[3], &pacman);
-        }
-        changeMode(ghosts);
-        drawGrid();
-        drawMaze();
-        drawFood();
-        drawPacman(pacman);
-        for (int i = 0; i < 4; i++) {
-            drawGhost(ghosts[i]);
-        }
+
         EndDrawing();
     }
 
@@ -238,6 +256,8 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
         if(blinky->currentMode == FRIGHTEN){
             blinky->currentMode = EATEN;
+        } else {
+            gameover();
         }
     }
     if (blinky->moveDelay >= blinky->Delay){
@@ -269,7 +289,9 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
             tarX = 19;
             tarY = 0;
         } else if (blinky->currentMode == EATEN){
-            blinky->orientation = -1;
+            if (blinky->justFrightened == 0){
+                blinky->orientation = -1;
+            }
             blinky->justFrightened = 1;
             tarX = 10;
             tarY = 9;
@@ -334,6 +356,8 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
         if(pinky->currentMode == FRIGHTEN){
             pinky->currentMode = EATEN;
+        } else {
+            gameover();
         }
     }
     if (pinky->moveDelay >= pinky->Delay){
@@ -365,7 +389,9 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
             tarX = 0;
             tarY = 0;
         } else if (pinky->currentMode == EATEN){
-            pinky->justFrightened = 1;
+            if (pinky->justFrightened == 0){
+                pinky->orientation = -1;
+            }
             tarX = 10;
             tarY = 9;
             pinky->Delay = 4;
@@ -429,6 +455,8 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
         if(inky->currentMode == FRIGHTEN){
             inky->currentMode = EATEN;
+        } else {
+            gameover();
         }
     }
     if (inky->moveDelay >= inky->Delay){
@@ -464,6 +492,9 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
             tarX = 19;
             tarY = 22;
         } else if (inky->currentMode == EATEN){
+            if (inky->justFrightened == 0){
+                inky->orientation = -1;
+            }
             inky->justFrightened = 1;
             tarX = 10;
             tarY = 9;
@@ -526,10 +557,12 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
     int gridX = pxToC(clyde->position.x);
     int gridY = pxToC(clyde->position.y);
     if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
-            if(clyde->currentMode == FRIGHTEN){
-                clyde->currentMode = EATEN;
-            }
+        if(clyde->currentMode == FRIGHTEN){
+            clyde->currentMode = EATEN;
+        } else {
+            gameover();
         }
+    }
     if (clyde->moveDelay >= clyde->Delay){
         int tarX, tarY;
         if (inCage(gridX, gridY)){
@@ -563,6 +596,9 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
             tarX = 0;
             tarY = 22;
         } else if (clyde->currentMode == EATEN){
+            if (clyde->justFrightened == 0){
+                clyde->orientation = -1;
+            }
             clyde->justFrightened = 1;
             tarX = 10;
             tarY = 9;
@@ -618,6 +654,13 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
         }
         clyde->moveDelay = 0;
     }
+}
+
+void drawStartScreen() {
+    DrawText("Pacman", SCREEN_WIDTH / 2 - MeasureText("Pacman", 40) / 2, SCREEN_HEIGHT / 4, 40, YELLOW);
+    DrawText("Click to Play", SCREEN_WIDTH / 2 - MeasureText("Click to Play", 20) / 2, SCREEN_HEIGHT / 2, 20, WHITE);
+    DrawRectangle(SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40, BLUE);
+    DrawText("Play", SCREEN_WIDTH / 2 - MeasureText("Play", 20) / 2, SCREEN_HEIGHT / 2 + 35, 20, WHITE);
 }
 
 void drawGrid() {
