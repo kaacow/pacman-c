@@ -14,6 +14,8 @@ typedef struct {
     int y;
 } Cell;
 
+typedef enum {CHASE, SCATTER, FRIGHTEN, EATEN} Mode;
+
 typedef struct {
     Vector2 position;
     Color color;
@@ -25,6 +27,7 @@ typedef struct {
     Vector2 position;
     Color color;
     int orientation;
+    Mode currentMode;
     int moveDelay;
 } Ghost;
 
@@ -54,8 +57,8 @@ int maze[MAZE_HEIGHT][MAZE_WIDTH] = {
 };
 
 int foodCounter = 0;
+clock_t lastModeChange;
 
-enum {CHASE, SCATTER, FRIGHTEN} mode;
 
 void updatePacman(Pacman *pacman);
 void updateBlinky(Ghost *blinky,  Pacman *pacman);
@@ -67,14 +70,14 @@ void drawMaze();
 void drawPacman(Pacman pacman);
 void drawGhost(Ghost ghost);
 void drawFood();
-void changeMode(clock_t *lastModeChange);
+void changeMode(Ghost *ghosts);
 int checkFoodCollision(Vector2 pacmanPos);
 int eatFood(Vector2 pacmanPos);
 int crd(int x);
 int inCage(int X, int Y);
 
 int main(void) {
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Pacman Clone");
+    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Pacman");
 
     Pacman pacman = {{crd(10), crd(16)}, YELLOW, -1, 0};
 
@@ -85,7 +88,7 @@ int main(void) {
         {{crd(11), crd(10)}, ORANGE, -1},
     };
 
-    clock_t elapsedTime, lastModeChange = clock();
+    clock_t elapsedTime;
     SetTargetFPS(60);
 
     while (!WindowShouldClose()) {
@@ -103,7 +106,7 @@ int main(void) {
         if (elapsedTime / CLOCKS_PER_SEC > 24){
             updateClyde(&ghosts[3], &pacman);
         }
-        changeMode(&lastModeChange);
+        changeMode(ghosts);
         drawGrid();
         drawMaze();
         drawPacman(pacman);
@@ -126,19 +129,18 @@ int dist2(int X1, int Y1, int X2, int Y2){
     return pow(X2 - X1, 2) + pow(Y2 - Y1, 2);
 }
 
-void changeMode(clock_t *lastModeChange) {
+void changeMode(Ghost *ghosts) {
     // Check for mode change based on time
     clock_t currentTime = clock();
-    double elapsedTime = (double)(currentTime - *lastModeChange) / CLOCKS_PER_SEC;
-
-    double modeChangeInterval = (mode == CHASE) ? 20 : 7;
-
-    if (elapsedTime >= modeChangeInterval) {
-        // Toggle between CHASE and SCATTER modes
-        mode = (mode == CHASE) ? SCATTER : CHASE;
-
-        // Update the last mode change time
-        *lastModeChange = currentTime;
+    double elapsedTime = (double)(currentTime - lastModeChange) / CLOCKS_PER_SEC;
+    lastModeChange = clock();
+    for (int i = 0; i < 4; i++){
+        double modeChangeInterval = (ghosts[i].currentMode == CHASE) ? 20 : 7;
+        if (elapsedTime >= modeChangeInterval) {
+            // Toggle between CHASE and SCATTER modes
+            ghosts[i].currentMode = (ghosts[i].currentMode == CHASE) ? SCATTER : CHASE;
+            lastModeChange = currentTime;
+        }
     }
 }
 
@@ -162,7 +164,7 @@ void updatePacman(Pacman *pacman) {
     } else if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W)) {
         pacman->orientation = 2; // Up
     }
-    
+    int supFood = 0;
     // Update position based on orientation
     if (pacman->moveDelay >= 10){
         switch (pacman->orientation) {
@@ -173,7 +175,7 @@ void updatePacman(Pacman *pacman) {
                 if (gridX < MAZE_WIDTH - 1 && maze[gridY][gridX + 1] != 1) {
                     pacman->position.x += GRID_SIZE;
                 }
-                eatFood(pacman->position);
+                supFood = eatFood(pacman->position);
                 break;
             case 1: // Left
                 if (gridX == 0){
@@ -182,19 +184,19 @@ void updatePacman(Pacman *pacman) {
                 if (gridX > 0 && maze[gridY][gridX - 1] != 1) {
                     pacman->position.x -= GRID_SIZE;
                 }
-                eatFood(pacman->position);
+                supFood = eatFood(pacman->position);
                 break;
             case 2: // Up
                 if (gridY > 0 && maze[gridY - 1][gridX] != 1) {
                     pacman->position.y -= GRID_SIZE;
                 }
-                eatFood(pacman->position);
+                supFood = eatFood(pacman->position);
                 break;
             case 3: // Down
                 if (gridY < MAZE_HEIGHT - 1 && maze[gridY + 1][gridX] != 1) {
                     pacman->position.y += GRID_SIZE;
                 }
-                eatFood(pacman->position);
+                supFood = eatFood(pacman->position);
                 break;
             default:
                 break;
@@ -212,10 +214,10 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
         if (inCage(gridX, gridY)){
             tarX = 10;
             tarY = 8;
-        } else if (mode == CHASE){
+        } else if (blinky->currentMode == CHASE){
             tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
             tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
-        } else if (mode == SCATTER){
+        } else if (blinky->currentMode == SCATTER){
             tarX = 19;
             tarY = 0;
         }
@@ -278,10 +280,10 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
         if (inCage(gridX, gridY)){
             tarX = 10;
             tarY = 8;
-        } else if (mode == CHASE){
+        } else if (pinky->currentMode == CHASE){
             tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 0) ? -4:((pacman->orientation) == 1 ? 4:0));
             tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 2) ? -4:((pacman->orientation) == 3 ? 4:0));
-        } else if (mode == SCATTER){
+        } else if (pinky->currentMode == SCATTER){
             tarX = 0;
             tarY = 0;
         }
@@ -344,14 +346,14 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
         if (inCage(gridX, gridY)){
             tarX = 10;
             tarY = 8;
-        } else if (mode == CHASE){
+        } else if (inky->currentMode == CHASE){
             int pacX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 0) ? -2:((pacman->orientation) == 1 ? 2:0));
             int pacY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 2) ? -2:((pacman->orientation) == 3 ? 2:0));
             int blX = (int)((blinky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
             int blY = (int)((blinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
             tarX = 2 * pacX - blX;
             tarY = 2 * pacY - blY;
-        } else if (mode == SCATTER){
+        } else if (inky->currentMode == SCATTER){
             tarX = 19;
             tarY = 22;
         }
@@ -414,14 +416,14 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
         if (inCage(gridX, gridY)){
             tarX = 10;
             tarY = 8;
-        } else if (mode == CHASE){
+        } else if (clyde->currentMode == CHASE){
             tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
             tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
             if(dist2(gridX, gridY, tarX, tarY) <=7){
                 tarX = 0;
                 tarY = 22;
             }
-        } else if (mode == SCATTER){
+        } else if (clyde->currentMode == SCATTER){
             tarX = 0;
             tarY = 22;
         }
