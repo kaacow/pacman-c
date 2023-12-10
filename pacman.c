@@ -14,7 +14,7 @@ typedef struct {
     int y;
 } Cell;
 
-typedef enum {CHASE, SCATTER, FRIGHTEN, EATEN} Mode;
+typedef enum {SCATTER, CHASE, FRIGHTEN, EATEN} Mode;
 
 typedef struct {
     Vector2 position;
@@ -27,6 +27,7 @@ typedef struct {
     Vector2 position;
     Color color;
     int orientation;
+    int justFrightened;
     Mode currentMode;
     int moveDelay;
 } Ghost;
@@ -60,7 +61,7 @@ int foodCounter = 0;
 clock_t lastModeChange;
 
 
-void updatePacman(Pacman *pacman);
+void updatePacman(Pacman *pacman, Ghost *ghosts);
 void updateBlinky(Ghost *blinky,  Pacman *pacman);
 void updatePinky(Ghost *pinky,  Pacman *pacman);
 void updateInky(Ghost *inky, Ghost *blinky,  Pacman *pacman);
@@ -71,6 +72,7 @@ void drawPacman(Pacman pacman);
 void drawGhost(Ghost ghost);
 void drawFood();
 void changeMode(Ghost *ghosts);
+void changeModeF(Ghost *ghosts);
 int checkFoodCollision(Vector2 pacmanPos);
 int eatFood(Vector2 pacmanPos);
 int crd(int x);
@@ -82,10 +84,10 @@ int main(void) {
     Pacman pacman = {{crd(10), crd(16)}, YELLOW, -1, 0};
 
     Ghost ghosts[4] = {
-        {{crd(10), crd(8)}, RED, -1},
-        {{crd(9), crd(10)}, BLUE, -1},
-        {{crd(10), crd(10)}, PINK, -1},
-        {{crd(11), crd(10)}, ORANGE, -1},
+        {{crd(10), crd(8)}, RED, -1, 1},
+        {{crd(9), crd(10)}, BLUE, -1, 1},
+        {{crd(10), crd(10)}, PINK, -1, 1},
+        {{crd(11), crd(10)}, ORANGE, -1, 1},
     };
 
     clock_t elapsedTime;
@@ -95,7 +97,7 @@ int main(void) {
         BeginDrawing();
         ClearBackground(BLACK);
         elapsedTime = clock();
-        updatePacman(&pacman);
+        updatePacman(&pacman, ghosts);
         updateBlinky(&ghosts[0], &pacman);
         if (elapsedTime / CLOCKS_PER_SEC > 8){
             updatePinky(&ghosts[2], &pacman);
@@ -109,11 +111,11 @@ int main(void) {
         changeMode(ghosts);
         drawGrid();
         drawMaze();
+        drawFood();
         drawPacman(pacman);
         for (int i = 0; i < 4; i++) {
             drawGhost(ghosts[i]);
         }
-        drawFood();
         EndDrawing();
     }
 
@@ -133,22 +135,39 @@ void changeMode(Ghost *ghosts) {
     // Check for mode change based on time
     clock_t currentTime = clock();
     double elapsedTime = (double)(currentTime - lastModeChange) / CLOCKS_PER_SEC;
-    lastModeChange = clock();
     for (int i = 0; i < 4; i++){
-        double modeChangeInterval = (ghosts[i].currentMode == CHASE) ? 20 : 7;
-        if (elapsedTime >= modeChangeInterval) {
-            // Toggle between CHASE and SCATTER modes
-            ghosts[i].currentMode = (ghosts[i].currentMode == CHASE) ? SCATTER : CHASE;
-            lastModeChange = currentTime;
+        if (ghosts[i].currentMode != FRIGHTEN){
+            double modeChangeInterval = (ghosts[i].currentMode == CHASE) ? 20 : 7;
+            if (elapsedTime >= modeChangeInterval) {
+                // Toggle between CHASE and SCATTER modes
+                ghosts[i].currentMode = (ghosts[i].currentMode == CHASE) ? SCATTER : CHASE;
+                lastModeChange = currentTime;
+            }
+        }
+        else {
+            double frightenedInterval = 8;
+            if (elapsedTime >= frightenedInterval) {
+                // Toggle between CHASE and SCATTER modes
+                ghosts[i].currentMode = CHASE;
+                lastModeChange = currentTime;
+            }
         }
     }
 }
 
-int inCage(int X, int Y){
-    return (X < 11 && X > 7 && Y == 9) ? 1 : 0;
+void changeModeF(Ghost *ghosts) {
+    for (int i = 0; i < 4; i++)
+    {
+        ghosts[i].currentMode = FRIGHTEN;
+    }
+    lastModeChange = clock();
 }
 
-void updatePacman(Pacman *pacman) {
+int inCage(int X, int Y){
+    return ((X < 11 && X > 7 && Y == 9) || (X == 9 && Y == 8)) ? 1 : 0;
+}
+
+void updatePacman(Pacman *pacman, Ghost *ghosts) {
     pacman->moveDelay++;
     // Calculate the grid coordinates based on the center of the circle
     int gridX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
@@ -201,13 +220,17 @@ void updatePacman(Pacman *pacman) {
             default:
                 break;
         }
+        if (supFood == 2) {
+            changeModeF(ghosts);
+        }
         pacman->moveDelay = 0;
     }
 }
 
 void updateBlinky(Ghost *blinky, Pacman *pacman) {
     blinky->moveDelay++;
-    if (blinky->moveDelay >= 12){
+    int Delay = 12;
+    if (blinky->moveDelay >= Delay){
         int gridX = (int)((blinky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int gridY = (int)((blinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int tarX, tarY;
@@ -217,9 +240,24 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
         } else if (blinky->currentMode == CHASE){
             tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
             tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+            blinky->justFrightened = 1;
         } else if (blinky->currentMode == SCATTER){
             tarX = 19;
             tarY = 0;
+            blinky->justFrightened = 1;
+        } else if (blinky->currentMode == FRIGHTEN){
+            Delay = 20;
+            if (blinky->justFrightened){
+                blinky->orientation = ((blinky->orientation == 0) ? 1:((blinky->orientation == 1) ? 0: ((blinky->orientation == 2) ? 3: 2)));
+                blinky->justFrightened = 0;
+            }
+            tarX = 19;
+            tarY = 0;
+        } else if (blinky->currentMode == EATEN){
+            blinky->justFrightened = 1;
+            tarX = 10;
+            tarY = 9;
+            Delay = 4;
         }
         int dist = 10000;
         int or = blinky->orientation;
@@ -273,7 +311,8 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
 
 void updatePinky(Ghost *pinky, Pacman *pacman) {
     pinky->moveDelay++;
-    if (pinky->moveDelay >= 12){
+    int Delay = 12;
+    if (pinky->moveDelay >= Delay){
         int gridX = (int)((pinky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int gridY = (int)((pinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int tarX, tarY;
@@ -283,9 +322,24 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
         } else if (pinky->currentMode == CHASE){
             tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 0) ? -4:((pacman->orientation) == 1 ? 4:0));
             tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 2) ? -4:((pacman->orientation) == 3 ? 4:0));
+            pinky->justFrightened = 1;
         } else if (pinky->currentMode == SCATTER){
             tarX = 0;
             tarY = 0;
+            pinky->justFrightened = 1;
+        } else if (pinky->currentMode == FRIGHTEN){
+            Delay = 20;
+            if (pinky->justFrightened){
+                pinky->orientation = ((pinky->orientation == 0) ? 1:((pinky->orientation == 1) ? 0: ((pinky->orientation == 2) ? 3: 2)));
+                pinky->justFrightened = 0;
+            }
+            tarX = 0;
+            tarY = 0;
+        } else if (pinky->currentMode == EATEN){
+            pinky->justFrightened = 1;
+            tarX = 10;
+            tarY = 9;
+            Delay = 4;
         }
         int dist = 10000;
         int or = pinky->orientation;
@@ -339,7 +393,8 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
 
 void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
     inky->moveDelay++;
-    if (inky->moveDelay >= 12){
+    int Delay = 12;
+    if (inky->moveDelay >= Delay){
         int gridX = (int)((inky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int gridY = (int)((inky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int tarX, tarY;
@@ -353,9 +408,24 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
             int blY = (int)((blinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
             tarX = 2 * pacX - blX;
             tarY = 2 * pacY - blY;
+            inky->justFrightened = 1;
         } else if (inky->currentMode == SCATTER){
             tarX = 19;
             tarY = 22;
+            inky->justFrightened = 1;
+        } else if (inky->currentMode == FRIGHTEN){
+            Delay = 20;
+            if (inky->justFrightened){
+                inky->orientation = ((inky->orientation == 0) ? 1:((inky->orientation == 1) ? 0: ((inky->orientation == 2) ? 3: 2)));
+                inky->justFrightened = 0;
+            }
+            tarX = 19;
+            tarY = 22;
+        } else if (inky->currentMode == EATEN){
+            inky->justFrightened = 1;
+            tarX = 10;
+            tarY = 9;
+            Delay = 4;
         }
         int dist = 10000;
         int or = inky->orientation;
@@ -409,7 +479,8 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
 
 void updateClyde(Ghost *clyde, Pacman *pacman) {
     clyde->moveDelay++;
-    if (clyde->moveDelay >= 12){
+    int Delay = 12;
+    if (clyde->moveDelay >= Delay){
         int gridX = (int)((clyde->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int gridY = (int)((clyde->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
         int tarX, tarY;
@@ -419,13 +490,28 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
         } else if (clyde->currentMode == CHASE){
             tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
             tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
-            if(dist2(gridX, gridY, tarX, tarY) <=7){
+            if(dist2(gridX, gridY, tarX, tarY) <=8){
                 tarX = 0;
                 tarY = 22;
             }
+            clyde->justFrightened = 1;
         } else if (clyde->currentMode == SCATTER){
             tarX = 0;
             tarY = 22;
+            clyde->justFrightened = 1;
+        } else if (clyde->currentMode == FRIGHTEN){
+            Delay = 20;
+            if (clyde->justFrightened){
+                clyde->orientation = ((clyde->orientation == 0) ? 1:((clyde->orientation == 1) ? 0: ((clyde->orientation == 2) ? 3: 2)));
+                clyde->justFrightened = 0;
+            }
+            tarX = 0;
+            tarY = 22;
+        } else if (clyde->currentMode == EATEN){
+            clyde->justFrightened = 1;
+            tarX = 10;
+            tarY = 9;
+            Delay = 4;
         }
         int dist = 10000;
         int or = clyde->orientation;
@@ -508,8 +594,12 @@ void drawPacman(Pacman pacman) {
 }
 
 void drawGhost(Ghost ghost) {
-    DrawCircleV(ghost.position, GRID_SIZE / 2, ghost.color);
-}
+    if(ghost.currentMode == FRIGHTEN){
+        DrawCircleV(ghost.position, GRID_SIZE / 2, DARKPURPLE);
+    } else {
+        DrawCircleV(ghost.position, GRID_SIZE / 2, ghost.color);
+    }
+} 
 
 void drawFood() {
     for (int y = 0; y < MAZE_HEIGHT; y++) {
