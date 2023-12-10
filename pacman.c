@@ -28,6 +28,7 @@ typedef struct {
     Color color;
     int orientation;
     int justFrightened;
+    int Delay;
     Mode currentMode;
     int moveDelay;
 } Ghost;
@@ -75,19 +76,20 @@ void changeMode(Ghost *ghosts);
 void changeModeF(Ghost *ghosts);
 int checkFoodCollision(Vector2 pacmanPos);
 int eatFood(Vector2 pacmanPos);
-int crd(int x);
+int cToPx(int x);
+int pxToC(int x);
 int inCage(int X, int Y);
 
 int main(void) {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Pacman");
 
-    Pacman pacman = {{crd(10), crd(16)}, YELLOW, -1, 0};
+    Pacman pacman = {{cToPx(10), cToPx(16)}, YELLOW, -1, 0};
 
     Ghost ghosts[4] = {
-        {{crd(10), crd(8)}, RED, -1, 1},
-        {{crd(9), crd(10)}, BLUE, -1, 1},
-        {{crd(10), crd(10)}, PINK, -1, 1},
-        {{crd(11), crd(10)}, ORANGE, -1, 1},
+        {{cToPx(10), cToPx(8)}, RED, -1, 1, 12},
+        {{cToPx(9), cToPx(10)}, BLUE, -1, 1, 12},
+        {{cToPx(10), cToPx(10)}, PINK, -1, 1, 12},
+        {{cToPx(11), cToPx(10)}, ORANGE, -1, 1, 12},
     };
 
     clock_t elapsedTime;
@@ -123,10 +125,12 @@ int main(void) {
     return 0;
 }
 
-int crd(int x){
+int cToPx(int x){
     return (int)(GRID_SIZE * (x - 0.5));
 }
-
+int pxToC(int x){
+    return (int)((x + GRID_SIZE / 2) / GRID_SIZE) - 1;
+}
 int dist2(int X1, int Y1, int X2, int Y2){
     return pow(X2 - X1, 2) + pow(Y2 - Y1, 2);
 }
@@ -170,8 +174,8 @@ int inCage(int X, int Y){
 void updatePacman(Pacman *pacman, Ghost *ghosts) {
     pacman->moveDelay++;
     // Calculate the grid coordinates based on the center of the circle
-    int gridX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-    int gridY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(pacman->position.x);
+    int gridY = pxToC(pacman->position.y);
 
     // Check for key input and update orientation
     if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) {
@@ -189,7 +193,7 @@ void updatePacman(Pacman *pacman, Ghost *ghosts) {
         switch (pacman->orientation) {
             case 0: // Right
                 if (gridX == MAZE_WIDTH - 1){
-                    pacman->position.x = crd(1);
+                    pacman->position.x = cToPx(1);
                 }
                 if (gridX < MAZE_WIDTH - 1 && maze[gridY][gridX + 1] != 1) {
                     pacman->position.x += GRID_SIZE;
@@ -198,7 +202,7 @@ void updatePacman(Pacman *pacman, Ghost *ghosts) {
                 break;
             case 1: // Left
                 if (gridX == 0){
-                    pacman->position.x = crd(MAZE_WIDTH);
+                    pacman->position.x = cToPx(MAZE_WIDTH);
                 }
                 if (gridX > 0 && maze[gridY][gridX - 1] != 1) {
                     pacman->position.x -= GRID_SIZE;
@@ -229,24 +233,35 @@ void updatePacman(Pacman *pacman, Ghost *ghosts) {
 
 void updateBlinky(Ghost *blinky, Pacman *pacman) {
     blinky->moveDelay++;
-    int Delay = 12;
-    if (blinky->moveDelay >= Delay){
-        int gridX = (int)((blinky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-        int gridY = (int)((blinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(blinky->position.x);
+    int gridY = pxToC(blinky->position.y);
+    if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
+        if(blinky->currentMode == FRIGHTEN){
+            blinky->currentMode = EATEN;
+        }
+    }
+    if (blinky->moveDelay >= blinky->Delay){
         int tarX, tarY;
         if (inCage(gridX, gridY)){
+            if(blinky->currentMode == EATEN){
+                blinky->currentMode = SCATTER;
+                blinky->orientation = -1;
+                blinky->Delay = 12;
+            }
             tarX = 10;
             tarY = 8;
         } else if (blinky->currentMode == CHASE){
-            tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-            tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+            tarX = pxToC(pacman->position.x);
+            tarY = pxToC(pacman->position.y);
             blinky->justFrightened = 1;
+            blinky->Delay = 12;
         } else if (blinky->currentMode == SCATTER){
             tarX = 19;
             tarY = 0;
             blinky->justFrightened = 1;
+            blinky->Delay = 12;
         } else if (blinky->currentMode == FRIGHTEN){
-            Delay = 20;
+            blinky->Delay = 20;
             if (blinky->justFrightened){
                 blinky->orientation = ((blinky->orientation == 0) ? 1:((blinky->orientation == 1) ? 0: ((blinky->orientation == 2) ? 3: 2)));
                 blinky->justFrightened = 0;
@@ -254,19 +269,22 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
             tarX = 19;
             tarY = 0;
         } else if (blinky->currentMode == EATEN){
+            blinky->orientation = -1;
             blinky->justFrightened = 1;
             tarX = 10;
             tarY = 9;
-            Delay = 4;
+            blinky->Delay = 3;
         }
         int dist = 10000;
         int or = blinky->orientation;
         if (blinky->orientation != 1 && maze[gridY][gridX + 1] != 1 && dist2(gridX + 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX + 1, gridY, tarX, tarY);
             or = 0; // Right
-        } if (blinky->orientation != 2 && maze[gridY + 1][gridX] != 1 && maze[gridY + 1][gridX] != 5 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
-            dist = dist2(gridX, gridY + 1, tarX, tarY);
-            or = 3; // Down
+        } if (blinky->orientation != 2 && maze[gridY + 1][gridX] != 1 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
+            if (maze[gridY + 1][gridX] != 5 || blinky->currentMode == EATEN){
+                dist = dist2(gridX, gridY + 1, tarX, tarY);
+                or = 3; // Down
+            }
         } if (blinky->orientation != 0 && maze[gridY][gridX - 1] != 1 && dist2(gridX - 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX - 1, gridY, tarX, tarY);
             or = 1; // Left
@@ -278,7 +296,7 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
         switch (blinky->orientation) {
             case 0: // Right
                 if (gridX == MAZE_WIDTH - 1){
-                    blinky->position.x = crd(1);
+                    blinky->position.x = cToPx(1);
                 }
                 if (gridX < MAZE_WIDTH - 1 && maze[gridY][gridX + 1] != 1) {
                     blinky->position.x += GRID_SIZE;
@@ -286,7 +304,7 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
                 break;
             case 1: // Left
                 if (gridX == 0){
-                    blinky->position.x = crd(MAZE_WIDTH);
+                    blinky->position.x = cToPx(MAZE_WIDTH);
                 }
                 if (gridX > 0 && maze[gridY][gridX - 1] != 1) {
                     blinky->position.x -= GRID_SIZE;
@@ -311,24 +329,35 @@ void updateBlinky(Ghost *blinky, Pacman *pacman) {
 
 void updatePinky(Ghost *pinky, Pacman *pacman) {
     pinky->moveDelay++;
-    int Delay = 12;
-    if (pinky->moveDelay >= Delay){
-        int gridX = (int)((pinky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-        int gridY = (int)((pinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(pinky->position.x);
+    int gridY = pxToC(pinky->position.y);
+    if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
+        if(pinky->currentMode == FRIGHTEN){
+            pinky->currentMode = EATEN;
+        }
+    }
+    if (pinky->moveDelay >= pinky->Delay){
         int tarX, tarY;
         if (inCage(gridX, gridY)){
+            if(pinky->currentMode == EATEN){
+                pinky->currentMode = SCATTER;
+                pinky->orientation = -1;
+                pinky->Delay = 12;
+            }
             tarX = 10;
             tarY = 8;
         } else if (pinky->currentMode == CHASE){
-            tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 0) ? -4:((pacman->orientation) == 1 ? 4:0));
-            tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 2) ? -4:((pacman->orientation) == 3 ? 4:0));
+            tarX = pxToC(pacman->position.x) + ((pacman->orientation == 0) ? -4:((pacman->orientation) == 1 ? 4:0));
+            tarY = pxToC(pacman->position.y) + ((pacman->orientation == 2) ? -4:((pacman->orientation) == 3 ? 4:0));
             pinky->justFrightened = 1;
+            pinky->Delay = 12;
         } else if (pinky->currentMode == SCATTER){
             tarX = 0;
             tarY = 0;
             pinky->justFrightened = 1;
+            pinky->Delay = 12;
         } else if (pinky->currentMode == FRIGHTEN){
-            Delay = 20;
+            pinky->Delay = 20;
             if (pinky->justFrightened){
                 pinky->orientation = ((pinky->orientation == 0) ? 1:((pinky->orientation == 1) ? 0: ((pinky->orientation == 2) ? 3: 2)));
                 pinky->justFrightened = 0;
@@ -339,16 +368,18 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
             pinky->justFrightened = 1;
             tarX = 10;
             tarY = 9;
-            Delay = 4;
+            pinky->Delay = 4;
         }
         int dist = 10000;
         int or = pinky->orientation;
         if (pinky->orientation != 1 && maze[gridY][gridX + 1] != 1 && dist2(gridX + 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX + 1, gridY, tarX, tarY);
             or = 0; // Right
-        } if (pinky->orientation != 2 && maze[gridY + 1][gridX] != 1 && maze[gridY + 1][gridX] != 5 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
-            dist = dist2(gridX, gridY + 1, tarX, tarY);
-            or = 3; // Down
+        } if (pinky->orientation != 2 && maze[gridY + 1][gridX] != 1 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
+            if (maze[gridY + 1][gridX] != 5 || pinky->currentMode == EATEN){
+                dist = dist2(gridX, gridY + 1, tarX, tarY);
+                or = 3; // Down
+            }
         } if (pinky->orientation != 0 && maze[gridY][gridX - 1] != 1 && dist2(gridX - 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX - 1, gridY, tarX, tarY);
             or = 1; // Left
@@ -360,7 +391,7 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
         switch (pinky->orientation) {
             case 0: // Right
                 if (gridX == MAZE_WIDTH - 1){
-                    pinky->position.x = crd(1);
+                    pinky->position.x = cToPx(1);
                 }
                 if (gridX < MAZE_WIDTH - 1 && maze[gridY][gridX + 1] != 1) {
                     pinky->position.x += GRID_SIZE;
@@ -368,7 +399,7 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
                 break;
             case 1: // Left
                 if (gridX == 0){
-                    pinky->position.x = crd(MAZE_WIDTH);
+                    pinky->position.x = cToPx(MAZE_WIDTH);
                 }
                 if (gridX > 0 && maze[gridY][gridX - 1] != 1) {
                     pinky->position.x -= GRID_SIZE;
@@ -393,28 +424,39 @@ void updatePinky(Ghost *pinky, Pacman *pacman) {
 
 void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
     inky->moveDelay++;
-    int Delay = 12;
-    if (inky->moveDelay >= Delay){
-        int gridX = (int)((inky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-        int gridY = (int)((inky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(inky->position.x);
+    int gridY = pxToC(inky->position.y);
+    if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
+        if(inky->currentMode == FRIGHTEN){
+            inky->currentMode = EATEN;
+        }
+    }
+    if (inky->moveDelay >= inky->Delay){
         int tarX, tarY;
         if (inCage(gridX, gridY)){
+            if(inky->currentMode == EATEN){
+                inky->currentMode = SCATTER;
+                inky->orientation = -1;
+                inky->Delay = 12;
+            }
             tarX = 10;
             tarY = 8;
         } else if (inky->currentMode == CHASE){
-            int pacX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 0) ? -2:((pacman->orientation) == 1 ? 2:0));
-            int pacY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1 + ((pacman->orientation == 2) ? -2:((pacman->orientation) == 3 ? 2:0));
-            int blX = (int)((blinky->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-            int blY = (int)((blinky->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+            int pacX = pxToC(pacman->position.x) + ((pacman->orientation == 0) ? -2:((pacman->orientation) == 1 ? 2:0));
+            int pacY = pxToC(pacman->position.y) + ((pacman->orientation == 2) ? -2:((pacman->orientation) == 3 ? 2:0));
+            int blX = pxToC(blinky->position.x);
+            int blY = pxToC(blinky->position.y);
             tarX = 2 * pacX - blX;
             tarY = 2 * pacY - blY;
             inky->justFrightened = 1;
+            inky->Delay = 12;
         } else if (inky->currentMode == SCATTER){
             tarX = 19;
             tarY = 22;
             inky->justFrightened = 1;
+            inky->Delay = 12;
         } else if (inky->currentMode == FRIGHTEN){
-            Delay = 20;
+            inky->Delay = 20;
             if (inky->justFrightened){
                 inky->orientation = ((inky->orientation == 0) ? 1:((inky->orientation == 1) ? 0: ((inky->orientation == 2) ? 3: 2)));
                 inky->justFrightened = 0;
@@ -425,16 +467,18 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
             inky->justFrightened = 1;
             tarX = 10;
             tarY = 9;
-            Delay = 4;
+            inky->Delay = 4;
         }
         int dist = 10000;
         int or = inky->orientation;
         if (inky->orientation != 1 && maze[gridY][gridX + 1] != 1 && dist2(gridX + 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX + 1, gridY, tarX, tarY);
             or = 0; // Right
-        } if (inky->orientation != 2 && maze[gridY + 1][gridX] != 1 && maze[gridY + 1][gridX] != 5 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
-            dist = dist2(gridX, gridY + 1, tarX, tarY);
-            or = 3; // Down
+        } if (inky->orientation != 2 && maze[gridY + 1][gridX] != 1 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
+            if (maze[gridY + 1][gridX] != 5 || inky->currentMode == EATEN){
+                dist = dist2(gridX, gridY + 1, tarX, tarY);
+                or = 3; // Down
+            }
         } if (inky->orientation != 0 && maze[gridY][gridX - 1] != 1 && dist2(gridX - 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX - 1, gridY, tarX, tarY);
             or = 1; // Left
@@ -446,7 +490,7 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
         switch (inky->orientation) {
             case 0: // Right
                 if (gridX == MAZE_WIDTH - 1){
-                    inky->position.x = crd(1);
+                    inky->position.x = cToPx(1);
                 }
                 if (gridX < MAZE_WIDTH - 1 && maze[gridY][gridX + 1] != 1) {
                     inky->position.x += GRID_SIZE;
@@ -454,7 +498,7 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
                 break;
             case 1: // Left
                 if (gridX == 0){
-                    inky->position.x = crd(MAZE_WIDTH);
+                    inky->position.x = cToPx(MAZE_WIDTH);
                 }
                 if (gridX > 0 && maze[gridY][gridX - 1] != 1) {
                     inky->position.x -= GRID_SIZE;
@@ -479,28 +523,39 @@ void updateInky(Ghost *inky, Ghost *blinky, Pacman *pacman) {
 
 void updateClyde(Ghost *clyde, Pacman *pacman) {
     clyde->moveDelay++;
-    int Delay = 12;
-    if (clyde->moveDelay >= Delay){
-        int gridX = (int)((clyde->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-        int gridY = (int)((clyde->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(clyde->position.x);
+    int gridY = pxToC(clyde->position.y);
+    if (pxToC(pacman->position.x) == gridX && pxToC(pacman->position.y) == gridY){
+            if(clyde->currentMode == FRIGHTEN){
+                clyde->currentMode = EATEN;
+            }
+        }
+    if (clyde->moveDelay >= clyde->Delay){
         int tarX, tarY;
         if (inCage(gridX, gridY)){
+            if(clyde->currentMode == EATEN){
+                clyde->currentMode = SCATTER;
+                clyde->orientation = -1;
+                clyde->Delay = 12;
+            }
             tarX = 10;
             tarY = 8;
         } else if (clyde->currentMode == CHASE){
-            tarX = (int)((pacman->position.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-            tarY = (int)((pacman->position.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+            tarX = pxToC(pacman->position.x);
+            tarY = pxToC(pacman->position.y);
             if(dist2(gridX, gridY, tarX, tarY) <=8){
                 tarX = 0;
                 tarY = 22;
             }
             clyde->justFrightened = 1;
+            clyde->Delay = 12;
         } else if (clyde->currentMode == SCATTER){
             tarX = 0;
             tarY = 22;
             clyde->justFrightened = 1;
+            clyde->Delay = 12;
         } else if (clyde->currentMode == FRIGHTEN){
-            Delay = 20;
+            clyde->Delay = 20;
             if (clyde->justFrightened){
                 clyde->orientation = ((clyde->orientation == 0) ? 1:((clyde->orientation == 1) ? 0: ((clyde->orientation == 2) ? 3: 2)));
                 clyde->justFrightened = 0;
@@ -511,7 +566,7 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
             clyde->justFrightened = 1;
             tarX = 10;
             tarY = 9;
-            Delay = 4;
+            clyde->Delay = 4;
         }
         int dist = 10000;
         int or = clyde->orientation;
@@ -519,8 +574,10 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
             dist = dist2(gridX + 1, gridY, tarX, tarY);
             or = 0; // Right
         } if (clyde->orientation != 2 && maze[gridY + 1][gridX] != 1 && maze[gridY + 1][gridX] != 5 && dist2(gridX, gridY + 1, tarX, tarY) <= dist) {
-            dist = dist2(gridX, gridY + 1, tarX, tarY);
-            or = 3; // Down
+            if (maze[gridY + 1][gridX] != 5 || clyde->currentMode == EATEN){
+                dist = dist2(gridX, gridY + 1, tarX, tarY);
+                or = 3; // Down
+            }
         } if (clyde->orientation != 0 && maze[gridY][gridX - 1] != 1 && dist2(gridX - 1, gridY, tarX, tarY) <= dist) {
             dist = dist2(gridX - 1, gridY, tarX, tarY);
             or = 1; // Left
@@ -532,7 +589,7 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
         switch (clyde->orientation) {
             case 0: // Right
                 if (gridX == MAZE_WIDTH - 1){
-                    clyde->position.x = crd(1);
+                    clyde->position.x = cToPx(1);
                 }
                 if (gridX < MAZE_WIDTH - 1 && maze[gridY][gridX + 1] != 1) {
                     clyde->position.x += GRID_SIZE;
@@ -540,7 +597,7 @@ void updateClyde(Ghost *clyde, Pacman *pacman) {
                 break;
             case 1: // Left
                 if (gridX == 0){
-                    clyde->position.x = crd(MAZE_WIDTH);
+                    clyde->position.x = cToPx(MAZE_WIDTH);
                 }
                 if (gridX > 0 && maze[gridY][gridX - 1] != 1) {
                     clyde->position.x -= GRID_SIZE;
@@ -595,7 +652,9 @@ void drawPacman(Pacman pacman) {
 
 void drawGhost(Ghost ghost) {
     if(ghost.currentMode == FRIGHTEN){
-        DrawCircleV(ghost.position, GRID_SIZE / 2, DARKPURPLE);
+        DrawCircleV(ghost.position, GRID_SIZE / 2, DARKBLUE);
+    } else if(ghost.currentMode == EATEN){
+        DrawCircleV(ghost.position, GRID_SIZE / 2, WHITE);
     } else {
         DrawCircleV(ghost.position, GRID_SIZE / 2, ghost.color);
     }
@@ -615,15 +674,15 @@ void drawFood() {
 }
 
 int checkFoodCollision(Vector2 pacmanPos) {
-    int gridX = (int)((pacmanPos.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-    int gridY = (int)((pacmanPos.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(pacmanPos.x);
+    int gridY = pxToC(pacmanPos.y);
 
     return maze[gridY][gridX] == 2 || maze[gridY][gridX] == 3;
 }
 
 int eatFood(Vector2 pacmanPos) {
-    int gridX = (int)((pacmanPos.x + GRID_SIZE / 2) / GRID_SIZE) - 1;
-    int gridY = (int)((pacmanPos.y + GRID_SIZE / 2) / GRID_SIZE) - 1;
+    int gridX = pxToC(pacmanPos.x);
+    int gridY = pxToC(pacmanPos.y);
 
     if (maze[gridY][gridX] == 2) {
         maze[gridY][gridX] = 0;
