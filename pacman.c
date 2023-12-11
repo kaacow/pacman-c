@@ -15,21 +15,27 @@ typedef struct {
 } Cell;
 
 typedef enum {SCATTER, CHASE, FRIGHTEN, EATEN} Mode;
-typedef enum {START, PLAYING, GAME_OVER} GameState;
+typedef enum {START, PLAYING, GAME_OVER, WON} GameState;
 
 typedef struct {
     Vector2 position;
-    Color color;
     int orientation; // 0: right, 1: left, 2: up, 3: down
     int moveDelay;   // Counter to control movement delay
+    Texture2D texture;
+    Rectangle frameRec;
+    int currentFrame;
+    int framesCounter;
 } Pacman;
 
 typedef struct {
     Vector2 position;
-    Color color;
     int orientation;
     int justFrightened;
     int Delay;
+    Texture2D texture;
+    Rectangle frameRec;
+    int currentFrame;
+    int framesCounter;
     Mode currentMode;
     int moveDelay;
 } Ghost;
@@ -61,7 +67,7 @@ int tmplt[MAZE_HEIGHT][MAZE_WIDTH] = {
 int maze[MAZE_HEIGHT][MAZE_WIDTH];
 int foodCounter = 0, score = 0, timeReset = 0;
 clock_t lastModeChange;
-
+Texture2D fright, fright2;
 
 void updatePacman(Pacman *pacman, Ghost *ghosts);
 void updateBlinky(Ghost *blinky,  Pacman *pacman, GameState *gameState);
@@ -70,9 +76,10 @@ void updateInky(Ghost *inky, Ghost *blinky,  Pacman *pacman, GameState *gameStat
 void updateClyde(Ghost *clyde, Pacman *pacman, GameState *gameState);
 void drawGrid();
 void drawMaze();
-void drawPacman(Pacman pacman);
-void drawGhost(Ghost ghost);
+void drawPacman(Pacman *pacman);
+void drawGhost(Ghost *ghost);
 void drawFood();
+void drawWinScreen();
 void drawScore();
 void drawStartScreen();
 void drawGameOverScreen();
@@ -86,22 +93,35 @@ int cToPx(int x); //coordinates to pixels
 int pxToC(int x); //pixels to coordinates
 int inHouse(int X, int Y); //checks whether a ghost is in a cage or not
 int nowTime();
+int checkWin();
 
 int main(void) {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Pacman");
     start:
-    Pacman pacman = {{cToPx(10), cToPx(16)}, YELLOW, -1, 0};
+    Image pacmanImage = LoadImage("assets\\pacman.png");
+    Image blinkyImage = LoadImage("assets\\blinky.png");
+    Image pinkyImage = LoadImage("assets\\pinky.png");
+    Image inkyImage = LoadImage("assets\\inky.png");
+    Image clydeImage = LoadImage("assets\\clyde.png");
+    Texture2D pacmanTexture = LoadTextureFromImage(pacmanImage);
+    Texture2D blinkyTexture = LoadTextureFromImage(blinkyImage);
+    Texture2D pinkyTexture = LoadTextureFromImage(pinkyImage);
+    Texture2D inkyTexture = LoadTextureFromImage(inkyImage);
+    Texture2D clydeTexture = LoadTextureFromImage(clydeImage);
+    Pacman pacman = {{cToPx(10), cToPx(16)}, -1, 0, pacmanTexture, {0, 0, pacmanTexture.width / 5, pacmanTexture.height / 4}};
+    UnloadImage(pacmanImage);UnloadImage(blinkyImage);UnloadImage(pinkyImage);UnloadImage(inkyImage);UnloadImage(clydeImage);
     memcpy(maze, tmplt, sizeof(int) * MAZE_HEIGHT * MAZE_WIDTH);
     Ghost ghosts[4] = {
-        {{cToPx(10), cToPx(8)}, RED, -1, 1, 12},
-        {{cToPx(9), cToPx(10)}, BLUE, -1, 1, 12},
-        {{cToPx(10), cToPx(10)}, PINK, -1, 1, 12},
-        {{cToPx(11), cToPx(10)}, ORANGE, -1, 1, 12},
+        {{cToPx(10), cToPx(8)}, -1, 1, 12, blinkyTexture, {0, 0, blinkyTexture.width / 8, blinkyTexture.height}},
+        {{cToPx(9), cToPx(10)}, -1, 1, 12, pinkyTexture, {0, 0, pinkyTexture.width / 8, pinkyTexture.height}},
+        {{cToPx(10), cToPx(10)}, -1, 1, 12, inkyTexture, {0, 0, inkyTexture.width / 8, inkyTexture.height}},
+        {{cToPx(11), cToPx(10)}, -1, 1, 12, clydeTexture, {0, 0, clydeTexture.width / 8, clydeTexture.height}},
     };
 
     clock_t elapsedTime;
     SetTargetFPS(60);
-
+    fright = LoadTextureFromImage(LoadImage("assets\\fright.png"));
+    fright2 = LoadTextureFromImage(LoadImage("assets\\fright2.png"));
     GameState gameState = START;
     Rectangle playButtonRect = {SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40};
     Rectangle retryButtonRect = {SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40};
@@ -135,17 +155,35 @@ int main(void) {
                 if (elapsedTime / CLOCKS_PER_SEC > 24){
                     updateClyde(&ghosts[3], &pacman, &gameState);
                 }
+                if(checkWin()){
+                    gameState = WON;
+                }
                 changeMode(ghosts);
                 drawMaze();
                 drawFood();
                 drawScore();
-                drawPacman(pacman);
+                drawPacman(&pacman);
                 for (int i = 0; i < 4; i++) {
-                    drawGhost(ghosts[i]);
+                    drawGhost(ghosts+i);
                 }
                 break;
             case GAME_OVER:
                 drawGameOverScreen();
+                if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+                    int mouseX = GetMouseX();
+                    int mouseY = GetMouseY();
+                    if (pointInRect(mouseX, mouseY, retryButtonRect)) {
+                        // Reset game state and variables for a new game
+                        gameState = START;
+                        elapsedTime = 0;
+                        score = foodCounter = 0;
+                        timeReset = clock();
+                        goto start;
+                    }
+                }
+                break;
+            case WON:
+                drawWinScreen();
                 if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
                     int mouseX = GetMouseX();
                     int mouseY = GetMouseY();
@@ -176,6 +214,9 @@ int pxToC(int x){
 }
 int dist2(int X1, int Y1, int X2, int Y2){
     return pow(X2 - X1, 2) + pow(Y2 - Y1, 2);
+}
+int pointInRect(int x, int y, Rectangle rect) {
+    return (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height);
 }
 int nowTime(){
     return clock() - timeReset;
@@ -701,12 +742,14 @@ void drawGameOverScreen() {
     DrawText("Retry", SCREEN_WIDTH / 2 - MeasureText("Retry", 20) / 2, SCREEN_HEIGHT / 2 + 40, 20, WHITE);
 }
 
-void drawScore(){
-    DrawText(TextFormat("%05d", score), cToPx(0) + 25, cToPx(23), GRID_SIZE, WHITE);
+void drawWinScreen() {
+    DrawText("You Won!", SCREEN_WIDTH / 2 - MeasureText("You Won!", 40) / 2, SCREEN_HEIGHT / 4, 40, RED);
+    DrawRectangle(SCREEN_WIDTH / 2 - 50, SCREEN_HEIGHT / 2 + 30, 100, 40, BLUE);
+    DrawText("Play Again", SCREEN_WIDTH / 2 - MeasureText("Play Again", 20) / 2, SCREEN_HEIGHT / 2 + 40, 20, WHITE);
 }
 
-int pointInRect(int x, int y, Rectangle rect) {
-    return (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height);
+void drawScore(){
+    DrawText(TextFormat("%05d", score), cToPx(0) + 25, cToPx(23), GRID_SIZE, WHITE);
 }
 
 void gameOver(GameState *gameState) {
@@ -739,17 +782,89 @@ void drawMaze() {
     }
 }
 
-void drawPacman(Pacman pacman) {
-    DrawCircleV(pacman.position, GRID_SIZE / 2, pacman.color);
+void drawPacman(Pacman *pacman) {
+    // Update framesCounter and currentFrame
+    pacman->framesCounter++;
+    if (pacman->framesCounter >= (20 / 5)) {
+        pacman->framesCounter = 0;
+        pacman->currentFrame++;
+
+        if (pacman->currentFrame >= 5)
+            pacman->currentFrame = 0;
+    }
+
+    // Calculate the destination rectangle for rendering Pacman at a larger size
+    Rectangle destRec = {
+        pacman->position.x - 4,
+        pacman->position.y - 4,
+        pacman->frameRec.width * 1.6,
+        pacman->frameRec.height * 1.6,
+    };
+    Vector2 origin = { pacman->frameRec.width * 0.5f, pacman->frameRec.height * 0.5f };
+    // Draw Pacman using the current frame and direction
+    pacman->frameRec.y = pacman->orientation * (pacman->texture.height / 4);
+    pacman->frameRec.x = pacman->currentFrame * (pacman->texture.width / 5);
+    DrawTexturePro(pacman->texture, pacman->frameRec, destRec, origin, 0.0f, WHITE);
 }
 
-void drawGhost(Ghost ghost) {
-    if(ghost.currentMode == FRIGHTEN){
-        DrawCircleV(ghost.position, GRID_SIZE / 2, DARKBLUE);
-    } else if(ghost.currentMode == EATEN){
-        DrawCircleV(ghost.position, GRID_SIZE / 2, WHITE);
+
+void drawGhost(Ghost *ghost) {
+    if(ghost->currentMode == FRIGHTEN){
+        ghost->framesCounter++;
+        if (ghost->framesCounter >= (60 / 8)) {
+            ghost->framesCounter = 0;
+            ghost->currentFrame++;
+
+            if (ghost->currentFrame >= 2)
+                ghost->currentFrame = 0;
+        }
+        if (ghost->framesCounter == 2 && (nowTime() - lastModeChange) / CLOCKS_PER_SEC >=5){
+            Texture2D temp = fright;
+            fright = fright2;
+            fright2 = temp;
+        }
+        // Calculate the source rectangle for the current frame and direction
+        ghost->frameRec.y = 0;
+        ghost->frameRec.x = ghost->currentFrame * (fright.width / 2);
+
+        // Draw Ghost using the current frame and direction
+        Rectangle destRec = {
+            ghost->position.x - 3.5,
+            ghost->position.y - 3.5,
+            ghost->frameRec.width * 1.5,
+            ghost->frameRec.height * 1.5
+        };
+
+        Vector2 origin = { ghost->frameRec.width * 0.5f, ghost->frameRec.height * 0.5f };
+
+        DrawTexturePro(fright, ghost->frameRec, destRec, origin, 0.0f, WHITE);
+    } else if(ghost->currentMode == EATEN){
+        DrawCircleV(ghost->position, GRID_SIZE / 2, WHITE);
     } else {
-        DrawCircleV(ghost.position, GRID_SIZE / 2, ghost.color);
+        ghost->framesCounter++;
+        if (ghost->framesCounter >= (60 / 8)) {
+            ghost->framesCounter = 0;
+            ghost->currentFrame++;
+
+            if (ghost->currentFrame >= 2)
+                ghost->currentFrame = 0;
+        }
+
+        // Calculate the source rectangle for the current frame and direction
+        ghost->frameRec.y = ghost->orientation * (ghost->texture.width / 4);
+        ghost->frameRec.x = ghost->frameRec.y + ghost->currentFrame * (ghost->texture.width / 8);
+
+        // Draw Ghost using the current frame and direction
+        Rectangle destRec = {
+            ghost->position.x - 3.5,
+            ghost->position.y - 3.5,
+            ghost->frameRec.width * 1.5,
+            ghost->frameRec.height * 1.5
+        };
+
+        Vector2 origin = { ghost->frameRec.width * 0.5f, ghost->frameRec.height * 0.5f };
+
+        DrawTexturePro(ghost->texture, ghost->frameRec, destRec, origin, 0.0f, WHITE);
     }
 } 
 
