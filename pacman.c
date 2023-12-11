@@ -221,6 +221,9 @@ int pointInRect(int x, int y, Rectangle rect) {
 int nowTime(){
     return clock() - timeReset;
 }
+int inHouse(int X, int Y){
+    return ((X < 11 && X > 7 && Y == 9) || (X == 9 && Y == 8)) ? 1 : 0;
+}
 
 void changeMode(Ghost *ghosts) {
     // Check for mode change based on time
@@ -252,10 +255,6 @@ void changeModeF(Ghost *ghosts) {
         ghosts[i].currentMode = FRIGHTEN;
     }
     lastModeChange = nowTime();
-}
-
-int inHouse(int X, int Y){
-    return ((X < 11 && X > 7 && Y == 9) || (X == 9 && Y == 8)) ? 1 : 0;
 }
 
 void updatePacman(Pacman *pacman, Ghost *ghosts) {
@@ -775,8 +774,23 @@ void drawMaze() {
     for (int y = 0; y < MAZE_HEIGHT; y++) {
         for (int x = 0; x < MAZE_WIDTH; x++) {
             if (maze[y][x] == 1) {
-                // Draw maze walls
-                DrawRectangle(x * GRID_SIZE, y * GRID_SIZE, GRID_SIZE, GRID_SIZE, BLUE);
+                // Draw rounded square
+                Rectangle rect = { x * GRID_SIZE, y * GRID_SIZE, GRID_SIZE, GRID_SIZE };
+                float roundness = 0.2; // Adjust this value for the desired roundness
+
+                // Draw horizontal lines
+                DrawLine(rect.x + roundness * GRID_SIZE, rect.y, rect.x + rect.width - roundness * GRID_SIZE, rect.y, BLUE);
+                DrawLine(rect.x + roundness * GRID_SIZE, rect.y + rect.height, rect.x + rect.width - roundness * GRID_SIZE, rect.y + rect.height, BLUE);
+
+                // Draw vertical lines
+                DrawLine(rect.x, rect.y + roundness * GRID_SIZE, rect.x, rect.y + rect.height - roundness * GRID_SIZE, BLUE);
+                DrawLine(rect.x + rect.width, rect.y + roundness * GRID_SIZE, rect.x + rect.width, rect.y + rect.height - roundness * GRID_SIZE, BLUE);
+
+                // Draw rounded corners
+                DrawCircleLines(rect.x + roundness * GRID_SIZE, rect.y + roundness * GRID_SIZE, roundness * GRID_SIZE, BLUE);
+                DrawCircleLines(rect.x + rect.width - roundness * GRID_SIZE, rect.y + roundness * GRID_SIZE, roundness * GRID_SIZE, BLUE);
+                DrawCircleLines(rect.x + roundness * GRID_SIZE, rect.y + rect.height - roundness * GRID_SIZE, roundness * GRID_SIZE, BLUE);
+                DrawCircleLines(rect.x + rect.width - roundness * GRID_SIZE, rect.y + rect.height - roundness * GRID_SIZE, roundness * GRID_SIZE, BLUE);
             }
         }
     }
